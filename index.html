@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- ======================= 只要改這裡 =======================
+     姓名、學號，以及三個字型檔的檔名（放在和 index.html 同一個資料夾；
+     放在子資料夾就寫 fonts/xxx.ttf）。還沒做的 baseline 留空 ""。
+     助教的批改程式也是讀這幾行，請不要改 name="hw9:…" 的部分。 -->
+<meta name="hw9:name"       content="王小明">
+<meta name="hw9:student-id" content="114598033">
+<meta name="hw9:simple"     content="MOE114598033.ttf">
+<meta name="hw9:medium"     content="Big5_Big5e_114598033.ttf">
+<meta name="hw9:strong"     content="noto114598033.ttf">
+<!-- ========================================================== -->
+
+<title>作業九</title>
+<style>
+  :root {
+    --bg: #e8e4ef;
+    --line: #d5cfe0;
+    --ink: #3b3548;
+    --muted: #7a7289;
+    --simple: #00b050;
+    --medium: #ff0000;
+    --strong: #7030a0;
+    --bad: #c0392b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+  }
+  a { color: inherit; }
+  .page { max-width: 1280px; margin: 24px auto 48px; padding: 0 20px; }
+  .head {
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 20px; margin-bottom: 16px;
+  }
+  h1 { margin: 0; font-size: 28px; }
+  h1 span { margin-left: 16px; font-size: 20px; font-weight: normal; color: var(--muted); }
+  .notice { color: var(--bad); margin-top: 4px; }
+
+  /* 三個 baseline：外框是 baseline 顏色，裡面白色 */
+  .simple { --c: var(--simple); }
+  .medium { --c: var(--medium); }
+  .strong { --c: var(--strong); }
+  .card, .showcase { background: #fff; border: 4px solid var(--c); border-radius: 10px; }
+
+  /* ---------- 總覽：一眼看出完成了沒 ---------- */
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; margin-bottom: 16px; }
+  .card { padding: 18px 26px 20px; }
+  .card h2 {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px;
+    margin: 0; font-size: 22px; font-weight: normal; color: var(--c);
+  }
+  .card h2 small { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+  .card h2 a { text-decoration: none; }
+  .card h2 a:hover { text-decoration: underline; }
+  .status { margin: 10px 0 12px; font-size: 24px; font-weight: bold; color: #c8c8c8; }
+  .done .status { color: var(--c); }
+  .checks { margin: 0; padding: 0; list-style: none; font-size: 17px; }
+  .checks li::before {                     /* 空心方框；通過的話塗滿 */
+    content: ""; display: inline-block; width: .7em; height: .7em; margin-right: .45em;
+    border: 2px solid var(--ink); vertical-align: -.05em;
+  }
+  .checks li.pass::before { background: var(--ink); }
+  .fix {
+    margin-top: 14px; padding-top: 8px; font-size: 14px;
+    border-top: 2px solid color-mix(in srgb, var(--c) 30%, #fff);
+  }
+  .fix ul { margin: 2px 0 0; padding-left: 1.4em; }
+  .fix li { overflow-wrap: anywhere; }
+
+  /* ---------- 展示區 ---------- */
+  .showcase { padding: 14px 20px; margin-bottom: 16px; }
+  .showcase h3 { margin: 0; font-size: 18px; color: var(--c); }
+  .meta { margin: 2px 0 8px; font-size: 14px; color: var(--muted); }
+  .glyph-box {
+    height: 360px; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  }
+  .glyph-box p {
+    margin: 0; font-size: 24pt; line-height: 1.5; letter-spacing: 3px; word-break: break-all;
+    content-visibility: auto;              /* 看不到的段落不排版，捲動才不會卡 */
+    contain-intrinsic-size: auto 340px;
+  }
+  .miss { background: #f6dcd8; color: var(--bad); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <div class="head">
+    <h1>作業 09<span id="who"></span></h1>
+    <div class="notice" id="notice" hidden></div>
+  </div>
+  <div class="summary" id="summary"></div>
+</div>
+
+<script>
+{
+  const BASELINES = [
+    { key: "simple", title: "Simple Baseline", desc: "教育部 4808 常用字", txt: "MOE4808_newline.txt" },
+    { key: "medium", title: "Medium Baseline", desc: "Big5 ＋ Big5E",      txt: "big5_bige_newline.txt" },
+    { key: "strong", title: "Strong Baseline", desc: "思源黑體全字",       txt: "NotoSansTC-ExtraLight_newline.txt" },
+  ];
+  const TOL = 10;           // 字型的字數、缺字和字表差 10 字以內都算完成（網頁上不說明）
+  const CHUNK = 200;        // 展示區每段字數
+  const PRELOAD_PX = 900;   // 離底部多近就先加下一段
+
+  const meta = (name) => (document.querySelector(`meta[name="hw9:${name}"]`)?.content || "").trim();
+  const fmt = (n) => n.toLocaleString("en-US");
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  // 空白、換行等看不到的字元：打包工具常自動加進字型，比對字數時不算
+  const isBlank = (c) => /[\s\p{Cc}\p{Cf}]/u.test(c);
+
+  document.getElementById("who").textContent = [meta("name"), meta("student-id")].filter(Boolean).join("　");
+  if (location.protocol === "file:") {
+    const n = document.getElementById("notice");
+    n.hidden = false;
+    n.textContent = "直接點兩下開啟時，瀏覽器不允許讀取 txt 和 ttf。請用 GitHub Pages 的網址，或在這個資料夾執行 python -m http.server 後開啟 http://localhost:8000。";
+  }
+
+  /* ---------- 讀字表（去掉空白字元與重複的字） ---------- */
+  // cache: "no-cache"：每次都先問伺服器檔案有沒有更新，換了字型檔或字表不用清瀏覽器快取
+  async function loadChars(file) {
+    const res = await fetch(file, { cache: "no-cache" });
+    if (!res.ok) throw new Error(`讀不到 ${file}`);
+    return [...new Set([...(await res.text())].filter((c) => !/\s/u.test(c)))];
+  }
+
+  /* ---------- 讀字型：ttf 同時拿來顯示和檢查缺字，只下載一次 ---------- */
+  async function loadFont(b) {
+    if (!b.file) return { problem: "未繳交" };
+    let res;
+    try { res = await fetch(b.file, { cache: "no-cache" }); } catch (e) { return { problem: "讀不到字型檔" }; }
+    if (!res.ok) return { problem: "找不到字型檔" };
+    const buf = await res.arrayBuffer();
+    const woff2 = /\.woff2$/i.test(b.file);
+    const cmap = woff2 ? null : readCmap(buf);
+    try {
+      const face = new FontFace(`hw9-${b.key}`, buf);
+      await face.load();
+      document.fonts.add(face);
+    } catch (e) { return { problem: "字型檔壞掉" }; }
+    return { cmap };
+  }
+
+  /* ---------- 讀 ttf 的 cmap 表（format 4 與 12），得到字型裡有哪些字 ---------- */
+  function readCmap(buf) {
+    const dv = new DataView(buf), chars = new Set();
+    let base = -1;
+    for (let i = 0; i < dv.getUint16(4); i++) {
+      if (dv.getUint32(12 + i * 16) === 0x636d6170) base = dv.getUint32(12 + i * 16 + 8);
+    }
+    if (base < 0) return chars;
+    for (let i = 0; i < dv.getUint16(base + 2); i++) {
+      const pid = dv.getUint16(base + 4 + i * 8), eid = dv.getUint16(base + 6 + i * 8);
+      const off = base + dv.getUint32(base + 8 + i * 8);
+      if (!(pid === 0 || (pid === 3 && (eid === 1 || eid === 10)))) continue;
+      const format = dv.getUint16(off);
+      if (format === 4) {
+        const seg = dv.getUint16(off + 6) / 2;
+        const ends = off + 14, starts = ends + seg * 2 + 2, deltas = starts + seg * 2, ranges = deltas + seg * 2;
+        for (let s = 0; s < seg; s++) {
+          const start = dv.getUint16(starts + s * 2), end = dv.getUint16(ends + s * 2);
+          const delta = dv.getInt16(deltas + s * 2), ro = dv.getUint16(ranges + s * 2);
+          for (let c = start; c <= end && c !== 0xffff; c++) {
+            const gid = ro ? dv.getUint16(ranges + s * 2 + ro + (c - start) * 2) : c;
+            if (ro && gid === 0) continue;
+            if ((gid + delta) & 0xffff) chars.add(String.fromCodePoint(c));
+          }
+        }
+      } else if (format === 12) {
+        for (let g = 0; g < dv.getUint32(off + 12); g++) {
+          const p = off + 16 + g * 12, start = dv.getUint32(p), end = dv.getUint32(p + 4), gid = dv.getUint32(p + 8);
+          for (let c = start; c <= end; c++) if (gid + c - start) chars.add(String.fromCodePoint(c));
+        }
+      }
+    }
+    return chars;
+  }
+
+  /* ---------- 總覽卡片 ---------- */
+  // 字型裡的字要和字表一樣：字數和缺字都在 TOL 以內才算完成。
+  // 三個 baseline 要各自用自己的字表打包，同一個字型交好幾份會因為字數不符而沒完成。
+  function renderCard(b) {
+    let status = "讀取中…", done = false, body = "";
+    if (b.done) {
+      const f = b.font, fixes = [];
+      let count = "—", miss = "—", countOk = false, missOk = false;
+      if (f.problem === "未繳交") fixes.push(`還沒有填字型檔名（index.html 裡的 hw9:${b.key}）`);
+      else if (f.problem === "字型檔壞掉") fixes.push("字型檔壞掉，瀏覽器無法載入");
+      else if (f.problem) fixes.push(`${f.problem}，請確認檔名和檔案位置`);
+      else if (!f.cmap) fixes.push("woff2 無法檢查字數，請改交 ttf");
+      if (b.error) fixes.push(`讀不到字表 ${esc(b.txt)}`);
+      if (!fixes.length) {
+        const m = b.missing.length;
+        count = fmt(b.fontCount);
+        miss = fmt(m);
+        countOk = Math.abs(b.fontCount - b.chars.length) <= TOL;
+        missOk = m <= TOL;
+        done = countOk && missOk;
+        if (!done && (b.extra.length > TOL || b.sameAs.length)) fixes.push("請分別打包不同 baseline 字體");
+        if (!done && m) fixes.push(`缺字內容：${esc(b.missing.slice(0, 40).join(""))}${m > 40 ? "……" : ""}`);
+      }
+      status = done ? "✓完成" : f.cmap === null && !f.problem ? "無法檢查" : "尚未完成";
+      body = `<ul class="checks">
+        <li${countOk ? ` class="pass"` : ""}>該字體規定字數(${count} / ${b.chars ? fmt(b.chars.length) : "—"})</li>
+        <li${missOk ? ` class="pass"` : ""}>缺字(${miss})</li></ul>`;
+      if (fixes.length) body += `<div class="fix">修正<ul>${fixes.map((t) => `<li>${t}</li>`).join("")}</ul></div>`;
+    }
+    const file = !b.file ? "（沒有填）" : b.done && !b.font.problem ? `<a href="${esc(b.file)}">${esc(b.file)}</a>` : esc(b.file);
+    b.card.className = `card ${b.key}${done ? " done" : ""}`;
+    b.card.innerHTML = `<h2>${b.title}<small>字型檔名：${file}</small></h2>
+      <div class="status">${status}</div>${body}`;
+  }
+
+  /* ---------- 展示區：捲到快底部時才加下一段字 ---------- */
+  function renderBox(b) {
+    const box = b.section.querySelector(".glyph-box");
+    const info = b.section.querySelector(".meta");
+    box.style.fontFamily = b.font.problem ? "serif" : `'hw9-${b.key}', serif`;
+    let next = 0;
+    const fill = () => {
+      while (next < b.chars.length && box.scrollHeight - box.scrollTop - box.clientHeight < PRELOAD_PX) {
+        const p = document.createElement("p");
+        p.innerHTML = b.chars.slice(next, next + CHUNK)
+          .map((c) => b.missingSet.has(c) ? `<span class="miss" title="字型裡沒有這個字">${esc(c)}</span>` : esc(c)).join("");
+        box.appendChild(p);
+        next += CHUNK;
+      }
+      const shown = Math.min(next, b.chars.length);
+      info.textContent = `字表 ${fmt(b.chars.length)} 字` +
+        (shown < b.chars.length ? `，已顯示 ${fmt(shown)} 字（往下捲動會繼續顯示）` : "") +
+        (b.missing.length ? "　·　紅底是字型裡沒有的字" : "") +
+        (b.extra.length ? `　·　字型另外多了 ${fmt(b.extra.length)} 個字表以外的字` : "") +
+        (b.font.problem ? `　·　${b.font.problem}，先用系統字型顯示` : "");
+    };
+    let pending = false;
+    box.onscroll = () => {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(() => { pending = false; fill(); });
+    };
+    fill();
+  }
+
+  /* ---------- 開始 ---------- */
+  const jobs = [];
+  for (const b of BASELINES) {
+    b.file = meta(b.key);
+    b.card = document.createElement("div");
+    document.getElementById("summary").appendChild(b.card);
+    b.section = document.createElement("section");
+    b.section.className = `showcase ${b.key}`;
+    b.section.id = `sec-${b.key}`;
+    b.section.innerHTML = `<h3>${b.title}：${b.desc}</h3><div class="meta">讀取中…</div><div class="glyph-box"></div>`;
+    document.querySelector(".page").appendChild(b.section);
+    renderCard(b);
+
+    jobs.push(Promise.allSettled([loadChars(b.txt), loadFont(b)]).then(([chars, font]) => {
+      b.done = true;
+      b.font = font.value;
+      b.sameAs = [];
+      if (chars.status === "rejected") {
+        b.error = chars.reason.message;
+        b.section.querySelector(".meta").textContent = b.error;
+      } else {
+        b.chars = chars.value;
+        const inList = new Set(b.chars);
+        const fontChars = b.font.cmap ? [...b.font.cmap].filter((c) => inList.has(c) || !isBlank(c)) : [];
+        b.fontCount = fontChars.length;
+        b.extra = fontChars.filter((c) => !inList.has(c)).sort((x, y) => x.codePointAt(0) - y.codePointAt(0));
+        b.missing = b.font.cmap ? b.chars.filter((c) => !b.font.cmap.has(c)) : [];
+        b.missingSet = new Set(b.missing);
+        renderBox(b);
+      }
+      renderCard(b);
+    }));
+  }
+
+  /* ---------- 三個都讀完後：檢查是不是同一個字型交了好幾份 ---------- */
+  Promise.all(jobs).then(() => {
+    const read = BASELINES.filter((b) => b.font?.cmap?.size);
+    for (const b of read) {
+      b.sameAs = read.filter((o) => o !== b &&
+        (o.file === b.file || (o.font.cmap.size === b.font.cmap.size && [...o.font.cmap].every((c) => b.font.cmap.has(c)))))
+        .map((o) => o.title);
+      if (b.sameAs.length) renderCard(b);
+    }
+  });
+}
+</script>
+
+</body>
+</html>
