@@ -114,8 +114,6 @@
     font-family: "hw9-ref", "Microsoft JhengHei Light", "Microsoft JhengHei", "PingFang TC", sans-serif;
   }
   .glyph-box .miss { background-color: #f6dcd8; color: var(--bad); }
-  .loading .glyph-box span { color: transparent; }   /* 字型下載完之前先不顯示右格，免得看到系統字型 */
-  .showcase:not(.loading) .wait { display: none; }
   .ref { color: var(--ref); }
   .hand { color: var(--hand); }
   .gen { color: var(--gen); }
@@ -153,27 +151,31 @@
   $("notice").hidden = location.protocol !== "file:";
 
   /* ---------- 讀檔 ---------- */
-  // cache: "no-cache"：每次都先問伺服器檔案有沒有更新，換了字型檔或字表不用清瀏覽器快取
-  async function get(url, headers) {
-    const res = await fetch(url, { cache: "no-cache", headers });
-    if (!res.ok) throw `找不到 ${url}`;
-    return res;
+  // 每次都重新下載整個檔案，不用瀏覽器快取，換了字型檔或字表馬上生效。網路不穩時再試一次
+  async function get(url, type) {
+    const read = async () => {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw `找不到 ${url}`;
+      return res[type]();
+    };
+    return read().catch(read);
   }
 
   // 字表：去掉空白字元與重複的字
-  const loadChars = async (file) => new Set((await (await get(file)).text()).replace(/\s/gu, ""));
+  const loadChars = async (file) => new Set((await get(file, "text")).replace(/\s/gu, ""));
 
-  // 字型裡有哪些字：只下載檔頭和 cmap 表（約 0.1 MB），整個字型等捲到展示區才下載。
-  // 伺服器不支援分段下載時（例如 python -m http.server）會拿到整個檔案，一樣能用。woff2 讀不到，回傳 null
-  async function loadCmap(url) {
-    const read = async (from, size) => {
-      const res = await get(url, { Range: `bytes=${from}-${from + size - 1}` });
-      return new DataView(await res.arrayBuffer(), res.status === 206 ? 0 : from);
-    };
-    const head = await read(0, 1024);
-    if (head.getUint16(0) === 0x774f) return null;                  // "wO"：woff 或 woff2
-    for (let p = 12; p < 12 + head.getUint16(4) * 16; p += 16) {
-      if (head.getUint32(p) === 0x636d6170) return readCmap(await read(head.getUint32(p + 8), head.getUint32(p + 12)));
+  // 下載字型：檢查字數和展示區都用同一份檔案。回傳字型裡有哪些字，woff2 讀不到則回傳 null
+  async function loadFont(b) {
+    const buf = await get(b.file, "arrayBuffer");
+    const chars = readFont(new DataView(buf));
+    document.fonts.add(await new FontFace(`hw9-${b.key}`, buf).load());
+    return chars;
+  }
+
+  function readFont(dv) {
+    if (dv.getUint16(0) === 0x774f) return null;                    // "wO"：woff 或 woff2
+    for (let p = 12; p < 12 + dv.getUint16(4) * 16; p += 16) {
+      if (dv.getUint32(p) === 0x636d6170) return readCmap(new DataView(dv.buffer, dv.getUint32(p + 8), dv.getUint32(p + 12)));
     }
     throw new RangeError("沒有 cmap 表");
   }
@@ -243,7 +245,7 @@
     if (!b.chars) { info.textContent = `讀不到 ${b.txt}`; return; }
     const chars = [...b.chars], missing = new Set(b.missing);
     const hand = chars.filter((c) => b.hand?.has(c)).length;
-    info.innerHTML = `<span class="ref">左：標準字（思源黑體）　右：學生字型</span><span class="wait">（下載中…）</span><br>` +
+    info.innerHTML = `<span class="ref">左：標準字（思源黑體）　右：學生字型</span><br>` +
       (b.hand ? `<span class="hand">■ 手寫 ${fmt(hand)} 字</span>　<span class="gen">■ 電腦生成 ${fmt(chars.length - hand)} 字</span>`
               : `讀不到 ${MANUSCRIPT}，無法標示手寫字`) +
       `　·　字表 ${fmt(chars.length)} 字` +
@@ -280,19 +282,12 @@
     b.section = $("page").lastElementChild;
 
     b.problem = b.file ? "" : "未繳交";
-    const cmap = b.file ? loadCmap(b.file).catch((e) => {
-      b.problem = e instanceof RangeError ? "字型檔壞掉" : e instanceof TypeError ? "讀不到字型檔" : "找不到字型檔";
+    const font = b.file ? loadFont(b).catch((e) => {
+      b.problem = typeof e === "string" ? "找不到字型檔" : e instanceof TypeError ? "讀不到字型檔" : "字型檔壞掉";
       return null;
     }) : null;
-    [b.chars, b.font, b.hand] = await Promise.all([loadChars(b.txt).catch(() => null), cmap, manuscript]);
+    [b.chars, b.font, b.hand] = await Promise.all([loadChars(b.txt).catch(() => null), font, manuscript]);
     update(b);
-    if (!b.problem) {
-      const face = new FontFace(`hw9-${b.key}`, `url("${new URL(b.file, location.href)}")`);
-      document.fonts.add(face);                                     // 展示區捲到畫面上時才會開始下載
-      b.section.classList.add("loading");
-      face.loaded.catch(() => { b.problem = "字型檔壞掉"; b.font = null; update(b); })
-        .then(() => b.section.classList.remove("loading"));
-    }
   }
 
   // 三個都讀完後：檢查是不是同一個字型交了好幾份
