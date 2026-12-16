@@ -171,27 +171,44 @@
   }
 
   /* ---------- 讀檔 ---------- */
-  // 每次都重新下載整個檔案，不用瀏覽器快取，換了字型檔或字表馬上生效。網路不穩時再試一次
-  async function get(url, type) {
-    const read = async () => {
-      const res = await fetch(url, { cache: "no-store" });
-      if (!res.ok) throw `找不到 ${url}`;
-      return res[type]();
-    };
-    return read().catch(read);
+  // 每次都問伺服器最新的檔案，不經過瀏覽器快取
+  async function get(url, headers) {
+    const res = await fetch(url, { cache: "no-store", headers });
+    if (!res.ok && res.status !== 304) throw `找不到 ${url}`;
+    return res;
   }
+  const retry = (load) => load().catch(() => load(true));           // 失敗時（例如網路不穩）再試一次
 
   // 字表：去掉空白字元與重複的字
-  const loadChars = async (file) => new Set((await get(file, "text")).replace(/\s/gu, ""));
+  const loadChars = (file) => retry(async () => new Set((await (await get(file)).text()).replace(/\s/gu, "")));
 
-  // 下載字型：檢查字數和展示區都用同一份檔案。回傳字型裡有哪些字，woff2 讀不到則回傳 null
-  async function loadFont(b) {
-    const buf = await get(b.file, "arrayBuffer");
-    const chars = readFont(new DataView(buf));
+  // 下載字型。GitHub 有時很慢，所以：
+  // 1. 下載過的字型自己存一份（Cache Storage），下次先問伺服器，檔案沒有更新（304）就用存的
+  // 2. 「有哪些字」通常在檔案前段，邊下載邊試讀，讀到就先更新卡片，不用等整個下載完
+  async function loadFont(b, again) {
+    const url = new URL(b.file, location.href).href;
+    const store = await window.caches?.open("hw9-fonts").catch(() => null);
+    const saved = again ? null : await store?.match(url);           // 第二次嘗試就不用存的，整個重新下載
+    let res = await get(url, saved ? { "If-None-Match": saved.headers.get("etag") } : {});
+    if (res.status === 304) res = saved;
+
+    const reader = res.body.getReader(), parts = [], join = () => new Blob(parts).arrayBuffer();
+    let chars, size = 0, next = 2 ** 18;
+    for (let r; !(r = await reader.read()).done;) {
+      parts.push(r.value);
+      size += r.value.length;
+      b.section.querySelector(".meta").textContent = `字型下載中… ${(size / 1e6).toFixed(1)} MB`;
+      if (chars !== undefined || size < next) continue;
+      next *= 2;
+      try { update(b, chars = readFont(new DataView(await join()))); } catch { /* 還沒下載到，繼續 */ }
+    }
+    const buf = await join(), etag = res.headers.get("etag");
+    if (chars === undefined) update(b, readFont(new DataView(buf)));
     document.fonts.add(await new FontFace(`hw9-${b.key}`, buf).load());
-    return chars;
+    if (etag && res !== saved) store?.put(url, new Response(buf, { headers: { etag } })).catch(() => {});   // 確定能用才存
   }
 
+  // 字型裡有哪些字（Set）；woff2 讀不到，回傳 null
   function readFont(dv) {
     if (dv.getUint16(0) === 0x774f) return null;                    // "wO"：woff 或 woff2
     for (let p = 12; p < 12 + dv.getUint16(4) * 16; p += 16) {
@@ -282,12 +299,12 @@
     box.innerHTML = html;
   }
 
-  // 比對字型和字表，更新卡片與展示區
-  function update(b) {
+  // 比對字型裡的字和字表，更新卡片
+  function update(b, font) {
+    b.font = font;
     b.missing = b.chars && b.font ? [...b.chars].filter((c) => !b.font.has(c)) : [];
     b.extra = b.chars && b.font ? [...b.font].filter((c) => !b.chars.has(c) && !isBlank(c)).length : 0;
     renderCard(b);
-    renderShowcase(b);
   }
 
   /* ---------- 開始 ---------- */
@@ -301,13 +318,15 @@
       <h3>${b.title}：${b.desc}</h3><div class="meta">讀取中…</div><div class="glyph-box" style="font-family: hw9-${b.key}, serif"></div></section>`);
     b.section = $("page").lastElementChild;
 
+    [b.chars, b.hand] = await Promise.all([loadChars(b.txt).catch(() => null), manuscript]);
     b.problem = b.file ? "" : "未繳交";
-    const font = b.file ? loadFont(b).catch((e) => {
-      b.problem = typeof e === "string" ? "找不到字型檔" : e instanceof TypeError ? "讀不到字型檔" : "字型檔壞掉";
-      return null;
-    }) : null;
-    [b.chars, b.font, b.hand] = await Promise.all([loadChars(b.txt).catch(() => null), font, manuscript]);
-    update(b);
+    if (b.file) {
+      await retry((again) => loadFont(b, again)).catch((e) => {
+        b.problem = typeof e === "string" ? "找不到字型檔" : e instanceof TypeError ? "讀不到字型檔" : "字型檔壞掉";
+      });
+    }
+    if (b.problem) update(b, null);
+    renderShowcase(b);
   }
 
   // 三個都讀完後：檢查是不是同一個字型交了好幾份
