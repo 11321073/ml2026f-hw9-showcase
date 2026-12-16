@@ -13,6 +13,8 @@
 <meta name="hw9:simple"     content="MOE114598033.ttf">
 <meta name="hw9:medium"     content="Big5_Big5e_114598033.ttf">
 <meta name="hw9:strong"     content="noto114598033.ttf">
+<!-- 書寫用的筆（照片檔名）：右上角會出現筆的圖示，點了看照片。不想放就留空 "" 或刪掉這行 -->
+<meta name="hw9:pen"        content="pen.jpg">
 <!-- ========================================================== -->
 
 <title>作業九</title>
@@ -41,12 +43,19 @@
   a { color: inherit; }
   .page { max-width: 1280px; margin: 24px auto 48px; padding: 0 20px; }
   .head {
+    display: flex; flex-wrap: wrap; align-items: center;
     background: #fff; border: 1px solid var(--line); border-radius: 10px;
     padding: 14px 20px; margin-bottom: 16px;
   }
-  h1 { margin: 0; font-size: 28px; }
+  h1 { flex: 1; margin: 0; font-size: 28px; }
   h1 span { margin-left: 16px; font-size: 20px; font-weight: normal; color: var(--muted); }
-  .notice { color: var(--bad); margin-top: 4px; }
+  .notice { flex-basis: 100%; color: var(--bad); margin-top: 4px; }
+  .pen { padding: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+  .pen:hover { color: var(--ink); }
+  .pen svg { display: block; width: 30px; height: 30px; }
+  .pen-photo { padding: 12px; border: 0; border-radius: 10px; cursor: pointer; }
+  .pen-photo::backdrop { background: rgb(0 0 0 / .5); }
+  .pen-photo img { display: block; max-width: 80vw; max-height: 80vh; }
 
   /* 三個 baseline：外框是 baseline 顏色，裡面白色 */
   .simple { --c: #00b050; }
@@ -123,7 +132,7 @@
 
 <div class="page" id="page">
   <div class="head">
-    <h1>作業 09<span id="who"></span></h1>
+    <h1 id="title">作業 09<span id="who"></span></h1>
     <div class="notice" id="notice" hidden>直接點兩下開啟時，瀏覽器不允許讀取 txt 和 ttf。請用 GitHub Pages 的網址，或在這個資料夾執行 python -m http.server 後開啟 http://localhost:8000。</div>
   </div>
   <div class="summary" id="summary"></div>
@@ -149,6 +158,17 @@
 
   $("who").textContent = [meta("name"), meta("student-id")].filter(Boolean).join("　");
   $("notice").hidden = location.protocol !== "file:";
+
+  // 書寫用的筆：有填 hw9:pen 才出現圖示，點了跳出照片，再點一下（或按 Esc）關閉
+  if (meta("pen")) {
+    $("title").insertAdjacentHTML("afterend", `<button class="pen" title="書寫用的筆" aria-label="書寫用的筆">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+        <path transform="rotate(45 12 12)" d="M9.5 1h5v15L12 22l-2.5-6zM9.5 16h5M9.5 10h5M14.5 2.5H17V8"/></svg></button>
+      <dialog class="pen-photo"><img src="${esc(meta("pen"))}" alt="書寫用的筆" loading="lazy"></dialog>`);
+    const button = $("title").nextElementSibling, photo = button.nextElementSibling;
+    button.onclick = () => photo.showModal();
+    photo.onclick = () => photo.close();
+  }
 
   /* ---------- 讀檔 ---------- */
   // 每次都重新下載整個檔案，不用瀏覽器快取，換了字型檔或字表馬上生效。網路不穩時再試一次
