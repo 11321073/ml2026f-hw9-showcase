@@ -145,8 +145,8 @@
     { key: "medium", title: "Medium Baseline", desc: "Big5 ＋ Big5E",      txt: "assets/big5_bige_newline.txt" },
     { key: "strong", title: "Strong Baseline", desc: "思源黑體全字",       txt: "assets/NotoSansTC-ExtraLight_newline.txt" },
   ];
-  const MANUSCRIPT = "assets/1151_manuscript.txt";   // 稿紙上的字：展示區用藍色，其他（電腦生成）用黑色
-  const TOL = 10;           // 字型的字數、缺字和字表差 10 字以內都算完成
+  const MANUSCRIPT = "assets/1151_manuscript.txt";   // 稿紙上的字（手寫）：檢查字數時扣掉；展示區用藍色，其他（電腦生成）用黑色
+  const TOL = 10;           // 電腦生成字數差 10 字以內、缺字 10 字以內都算完成
   const CHUNK = 120;        // 展示區每段字數（要能被每種欄數整除，CSS 的 120 也要一起改）
 
   const $ = (id) => document.getElementById(id);
@@ -246,8 +246,8 @@
   }
 
   /* ---------- 總覽卡片 ---------- */
-  // 字型裡的字要和字表一樣：字數和缺字都在 TOL 以內才算完成。
-  // 三個 baseline 要各自用自己的字表打包，同一個字型交好幾份會因為字數不符而沒完成。
+  // 電腦生成字數 = 字型全部的字 − 手寫字，要和「字表 − 手寫字」一樣；字數差和缺字都在 TOL 以內才算完成。
+  // 手寫字不管有沒有在字表裡，都可以一起打包。同一個字型交好幾份會因為字數不符而沒完成。
   function renderCard(b) {
     const fixes = [];
     let count = "—", miss = "—", countOk = false, missOk = false;
@@ -255,14 +255,15 @@
     else if (b.problem) fixes.push(`${b.problem}，${b.problem === "字型檔壞掉" ? "瀏覽器無法載入" : "請確認檔名和檔案位置"}`);
     else if (!b.font) fixes.push("woff2 無法檢查字數，請改交 ttf");
     if (!b.chars) fixes.push(`讀不到字表 ${b.txt}`);
+    if (!b.hand) fixes.push(`讀不到手寫字清單 ${MANUSCRIPT}`);
     if (!fixes.length) {
-      const m = b.missing.length, total = b.chars.size - m + b.extra;
-      count = fmt(total);
+      const m = b.missing.length;
+      count = fmt(b.gen);
       miss = fmt(m);
-      countOk = Math.abs(total - b.chars.size) <= TOL;
+      countOk = Math.abs(b.gen - b.goal) <= TOL;
       missOk = m <= TOL;
       if (!(countOk && missOk)) {
-        if (b.extra > TOL || b.duplicate) fixes.push("請分別打包不同 baseline 字體");
+        if (b.genExtra > TOL || b.duplicate) fixes.push("請分別打包不同 baseline 字體");
         if (m) fixes.push(`缺字內容：${esc(b.missing.slice(0, 40).join(""))}${m > 40 ? "……" : ""}`);
       }
     }
@@ -271,7 +272,7 @@
     b.card.innerHTML = `<h2>${b.title}<small>字型檔名：${!name ? "（沒有填）" : b.problem ? name : `<a href="${name}">${name}</a>`}</small></h2>
       <div class="status">${done ? "✓完成" : b.file && !b.font && !b.problem ? "無法檢查" : "尚未完成"}</div>
       <ul class="checks">
-        <li${countOk ? ` class="pass"` : ""}>該字體規定字數(${count} / ${b.chars ? fmt(b.chars.size) : "—"})</li>
+        <li${countOk ? ` class="pass"` : ""}>電腦生成字數(${count} / ${b.chars && b.hand ? fmt(b.goal) : "—"})</li>
         <li${missOk ? ` class="pass"` : ""}>缺字(${miss})</li></ul>
       ${fixes.length ? `<div class="fix">修正<ul>${fixes.map((t) => `<li>${t}</li>`).join("")}</ul></div>` : ""}`;
   }
@@ -302,8 +303,13 @@
   // 比對字型裡的字和字表，更新卡片
   function update(b, font) {
     b.font = font;
-    b.missing = b.chars && b.font ? [...b.chars].filter((c) => !b.font.has(c)) : [];
-    b.extra = b.chars && b.font ? [...b.font].filter((c) => !b.chars.has(c) && !isBlank(c)).length : 0;
+    const list = [...(b.chars || [])], all = b.chars && font ? [...font].filter((c) => b.chars.has(c) || !isBlank(c)) : [];
+    const isGen = (c) => !b.hand?.has(c), isExtra = (c) => !b.chars.has(c);
+    b.missing = font ? list.filter((c) => !font.has(c)) : [];
+    b.extra = all.filter(isExtra).length;                           // 字表以外的字
+    b.goal = list.filter(isGen).length;                             // 規定的電腦生成字數：3751 / 15888 / 19138
+    b.gen = all.filter(isGen).length;                               // 字型裡的電腦生成字數
+    b.genExtra = all.filter((c) => isGen(c) && isExtra(c)).length;  // 其中字表以外的字
     renderCard(b);
   }
 
